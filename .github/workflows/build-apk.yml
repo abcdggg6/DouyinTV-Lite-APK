@@ -11,22 +11,27 @@ permissions:
 
 jobs:
   build-tv-apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 11
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '11'
+          java-version: '17'
 
-      - name: Set up Gradle 7.5.1
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '7.5.1'
+      - name: Install Gradle 8.10.2 & Verify Android SDK 35
+        run: |
+          curl -sSL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          echo "/tmp/gradle-8.10.2/bin" >> "$GITHUB_PATH"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
 
       - name: Prepare Release Keystore (V1 + V2 Compatible)
         env:
@@ -38,6 +43,7 @@ jobs:
           KS_PASS="${KEYSTORE_PASSWORD:-douyintv123}"
           ALIAS="${KEY_ALIAS:-douyintv}"
           K_PASS="${KEY_PASSWORD:-douyintv123}"
+          rm -f app/release.jks
 
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > app/release.jks
@@ -62,28 +68,26 @@ jobs:
         run: |
           gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Rename and Verify V1+V2 APK Signature
+      - name: Publish Direct Download APK Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK_IN="app/build/outputs/apk/release/app-release.apk"
           APK_OUT="DouyinTV-v1.1.0-android6-tv.apk"
           cp "$APK_IN" "$APK_OUT"
           ls -lh "$APK_OUT"
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 "$APK_OUT" --clobber
+          else
+            gh release create v1.1.0 "$APK_OUT" \
+              --title "抖音TV轻量版 v1.1.0（适配2019创维电视）" \
+              --notes "直接点击下方 DouyinTV-v1.1.0-android6-tv.apk 下载，拷入 U 盘插到电视 USB 口安装即可。已开启 V1+V2 双签名，兼容 Android 6.0 / 2019 创维酷开系统。"
+          fi
 
-      - name: Upload APK Artifact
+      - name: Upload APK Artifact Backup
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: DouyinTV-Release-APK
           path: DouyinTV-v1.1.0-android6-tv.apk
           retention-days: 30
-
-      - name: Publish Direct Download APK Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.1.0
-          name: "抖音TV轻量版 v1.1.0（适配老款创维电视）"
-          body: |
-            ## 安装说明
-            1. 直接点击下方 **DouyinTV-v1.1.0-android6-tv.apk** 下载安装包；
-            2. 复制到 U 盘插到电视 USB 口，在电视应用管家/媒体中心里点击安装即可。
-            3. 已开启 V1+V2 双签名，兼容 Android 6.0 / 2019 创维酷开系统。
-          files: DouyinTV-v1.1.0-android6-tv.apk

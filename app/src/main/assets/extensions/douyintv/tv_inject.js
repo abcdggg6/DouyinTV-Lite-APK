@@ -2,9 +2,6 @@
     'use strict';
 
     if (window.__DOUYIN_TV_INJECTED__) {
-        if (window.__TV_ENGINE__ && window.__TV_ENGINE__.onRouteChanged) {
-            window.__TV_ENGINE__.onRouteChanged();
-        }
         return;
     }
     window.__DOUYIN_TV_INJECTED__ = true;
@@ -30,58 +27,78 @@
         lastSkipTime: 0,
         consecutiveSkips: 0,
         wasLoggedIn: false,
+        lastPathname: '',
         osdTimer: null,
         commentSyncTimer: null
     };
 
+    var nativePort = null;
+
+    function connectNativeBridge() {
+        try {
+            if (typeof browser !== 'undefined' && browser.runtime && browser.runtime.connectNative) {
+                nativePort = browser.runtime.connectNative('DouyinTVBridge');
+                nativePort.onMessage.addListener(function (msg) {
+                    if (!msg) return;
+                    if (msg.type === 'KEY' && msg.key) {
+                        onKey(msg.key);
+                    } else if (msg.type === 'PURGE_MEMORY') {
+                        purgeMemory(!!msg.aggressive);
+                    }
+                });
+                nativePort.onDisconnect.addListener(function () {
+                    nativePort = null;
+                    setTimeout(connectNativeBridge, 1500);
+                });
+                bridge.syncState();
+            }
+        } catch (e) {}
+    }
+
+    function postNative(payload) {
+        try {
+            if (!nativePort) connectNativeBridge();
+            if (nativePort) nativePort.postMessage(payload);
+        } catch (e) {}
+    }
+
     var bridge = {
         syncState: function () {
-            if (window.TVBridge && window.TVBridge.syncState) {
-                var payload = JSON.stringify({
-                    isMenuOpen: state.isMenuOpen,
-                    isLoginPage: state.isLoginPage,
-                    isSubPage: state.isSubPage,
-                    isCaptchaVisible: state.isCaptchaVisible,
-                    hasActiveVideo: !!getActiveVideo()
-                });
-                window.TVBridge.syncState(payload);
-            }
+            postNative({
+                type: 'SYNC_STATE',
+                isMenuOpen: state.isMenuOpen,
+                isLoginPage: state.isLoginPage,
+                isSubPage: state.isSubPage,
+                isCaptchaVisible: state.isCaptchaVisible,
+                hasActiveVideo: !!getActiveVideo()
+            });
         },
         toast: function (msg) {
-            if (window.TVBridge && window.TVBridge.showToast) {
-                window.TVBridge.showToast(msg);
-            }
+            postNative({ type: 'TOAST', msg: String(msg || '') });
         },
         onLoginSuccess: function () {
-            if (window.TVBridge && window.TVBridge.onLoginSuccess) {
-                window.TVBridge.onLoginSuccess();
-            }
+            postNative({ type: 'LOGIN_SUCCESS' });
         },
         onLoginInvalid: function () {
-            if (window.TVBridge && window.TVBridge.onLoginInvalid) {
-                window.TVBridge.onLoginInvalid();
-            }
+            postNative({ type: 'LOGIN_INVALID' });
         },
         onCaptchaState: function (visible, ratioX, ratioY, isSlider) {
-            if (window.TVBridge && window.TVBridge.onCaptchaState) {
-                window.TVBridge.onCaptchaState(visible, ratioX, ratioY, isSlider);
-            }
+            postNative({
+                type: 'CAPTCHA_STATE',
+                visible: !!visible,
+                ratioX: Number(ratioX) || 0.42,
+                ratioY: Number(ratioY) || 0.62,
+                isSlider: !!isSlider
+            });
         },
         toggleCursor: function () {
-            if (window.TVBridge && window.TVBridge.toggleVirtualCursor) {
-                window.TVBridge.toggleVirtualCursor();
-            }
+            postNative({ type: 'TOGGLE_CURSOR' });
         },
-        toggleHw: function () {
-            if (window.TVBridge && window.TVBridge.toggleHardwareAccel) {
-                window.TVBridge.toggleHardwareAccel();
-            }
+        clearCache: function () {
+            postNative({ type: 'CLEAR_CACHE' });
         },
-        isHwEnabled: function () {
-            if (window.TVBridge && window.TVBridge.isHwAccelEnabled) {
-                try { return !!window.TVBridge.isHwAccelEnabled(); } catch (e) {}
-            }
-            return true;
+        reloadPage: function () {
+            postNative({ type: 'RELOAD' });
         }
     };
 
@@ -359,11 +376,7 @@
             bridge.toast('正在刷新登录二维码...');
         } else {
             bridge.toast('正在重新加载二维码...');
-            if (window.TVBridge && window.TVBridge.reloadPage) {
-                window.TVBridge.reloadPage();
-            } else {
-                window.location.reload();
-            }
+            bridge.reloadPage();
         }
     }
 
@@ -375,15 +388,24 @@
         if (btn) {
             btn.click();
         } else {
-            var ev = new KeyboardEvent('keydown', {
+            var evInit = {
                 key: isDown ? 'ArrowDown' : 'ArrowUp',
                 code: isDown ? 'ArrowDown' : 'ArrowUp',
                 keyCode: isDown ? 40 : 38,
                 which: isDown ? 40 : 38,
                 bubbles: true,
                 cancelable: true
-            });
-            document.dispatchEvent(ev);
+            };
+            document.dispatchEvent(new KeyboardEvent('keydown', evInit));
+            window.dispatchEvent(new KeyboardEvent('keydown', evInit));
+            var slide = getActiveSlide();
+            if (slide && typeof WheelEvent !== 'undefined') {
+                slide.dispatchEvent(new WheelEvent('wheel', {
+                    deltaY: isDown ? 180 : -180,
+                    bubbles: true,
+                    cancelable: true
+                }));
+            }
         }
 
         setTimeout(function () {
@@ -528,7 +550,7 @@
             '  <div class="tv-btn" data-act="danmaku">弹幕：开</div>' +
             '  <div class="tv-btn" data-act="speed">倍速：1.0x</div>' +
             '  <div class="tv-btn" data-act="quality">画质：720P</div>' +
-            '  <div class="tv-btn" data-act="hwaccel">渲染：硬解</div>' +
+            '  <div class="tv-btn" data-act="clearcache">🧹 清缓存</div>' +
             '  <div class="tv-btn" data-act="cursor">🖱 虚拟光标</div>' +
             '  <div class="tv-btn" data-act="reload">⟳ 刷新页面</div>' +
             '</div>' +
@@ -645,9 +667,6 @@
 
         var qualityBtn = panel.querySelector('[data-act="quality"]');
         if (qualityBtn) qualityBtn.innerText = '画质：' + QUALITIES[state.qualityIndex];
-
-        var hwBtn = panel.querySelector('[data-act="hwaccel"]');
-        if (hwBtn) hwBtn.innerText = '渲染：' + (bridge.isHwEnabled() ? '硬解' : '软件');
 
         var slide = getActiveSlide();
         var likeBtn = panel.querySelector('[data-act="like"]');
@@ -786,8 +805,9 @@
                 refreshMenuStates();
                 bridge.toast('画质偏好：' + QUALITIES[state.qualityIndex]);
                 break;
-            case 'hwaccel':
-                bridge.toggleHw();
+            case 'clearcache':
+                closeSideMenu();
+                bridge.clearCache();
                 break;
             case 'cursor':
                 closeSideMenu();
@@ -795,8 +815,7 @@
                 break;
             case 'reload':
                 closeSideMenu();
-                if (window.TVBridge && window.TVBridge.reloadPage) window.TVBridge.reloadPage();
-                else window.location.reload();
+                bridge.reloadPage();
                 break;
         }
     }
@@ -990,17 +1009,20 @@
         });
 
         setInterval(function () {
+            var p = window.location.pathname || '/';
+            if (p !== state.lastPathname) {
+                state.lastPathname = p;
+                detectRouteMode();
+            }
+        }, 600);
+
+        setInterval(function () {
             purgeMemory(false);
         }, 45000);
     }
 
-    window.__TV_ENGINE__ = {
-        onKey: onKey,
-        purgeMemory: purgeMemory,
-        onRouteChanged: detectRouteMode
-    };
-
-    hookHistory();
+    connectNativeBridge();
+    state.lastPathname = window.location.pathname || '/';
     detectRouteMode();
     checkCaptchaStatus();
     checkLoginStatus();

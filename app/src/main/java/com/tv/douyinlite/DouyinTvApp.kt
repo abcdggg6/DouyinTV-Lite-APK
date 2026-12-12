@@ -3,6 +3,8 @@ package com.tv.douyinlite
 import android.app.Application
 import android.os.Process
 import android.util.Log
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -12,9 +14,26 @@ import java.util.Locale
 
 class DouyinTvApp : Application() {
 
+    private var runtime: GeckoRuntime? = null
+
     override fun onCreate() {
         super.onCreate()
         installCrashHandler()
+    }
+
+    @Synchronized
+    fun getOrCreateGeckoRuntime(): GeckoRuntime {
+        val existing = runtime
+        if (existing != null) return existing
+
+        val settings = GeckoRuntimeSettings.Builder()
+            .javaScriptEnabled(true)
+            .consoleOutput(BuildConfig.DEBUG)
+            .build()
+
+        val created = GeckoRuntime.create(applicationContext, settings)
+        runtime = created
+        return created
     }
 
     private fun installCrashHandler() {

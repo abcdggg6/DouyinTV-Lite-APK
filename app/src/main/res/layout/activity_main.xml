@@ -5,8 +5,8 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <FrameLayout
-        android:id="@+id/webview_container"
+    <org.mozilla.geckoview.GeckoView
+        android:id="@+id/gecko_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#000000" />
@@ -36,7 +36,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="正在启动抖音TV轻量版..."
+            android:text="正在启动独立火狐 120 内核（首次加载约 5~10 秒）..."
             android:textColor="#CCCCCC"
             android:textSize="18sp" />
     </LinearLayout>
@@ -88,14 +88,14 @@
                 android:textSize="18sp" />
 
             <Button
-                android:id="@+id/btn_toggle_hw"
+                android:id="@+id/btn_clear_cache"
                 android:layout_width="200dp"
                 android:layout_height="56dp"
                 android:layout_marginStart="24dp"
                 android:background="@drawable/bg_tv_btn_selector"
                 android:focusable="true"
                 android:focusableInTouchMode="true"
-                android:text="@string/btn_toggle_hw"
+                android:text="@string/btn_clear_cache"
                 android:textColor="#FFFFFF"
                 android:textSize="18sp" />
         </LinearLayout>

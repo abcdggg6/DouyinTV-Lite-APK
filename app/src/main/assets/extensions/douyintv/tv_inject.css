@@ -1,0 +1,68 @@
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+            )
+    }
+
+    private fun startPageTimeoutGuard() {
+        cancelPageTimeoutGuard()
+        val task = Runnable {
+            if (loadingOverlay.visibility == View.VISIBLE) {
+                showErrorOverlay(
+                    getString(R.string.network_error_title),
+                    "加载超时（超过 20 秒未响应），请按【确认】键重试"
+                )
+            }
+        }
+        pageLoadTimeoutRunnable = task
+        mainHandler.postDelayed(task, 20_000L)
+    }
+
+    private fun cancelPageTimeoutGuard() {
+        pageLoadTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        pageLoadTimeoutRunnable = null
+    }
+
+    private fun showLoadingOverlay(hint: String) {
+        loadingHint.text = hint
+        loadingOverlay.visibility = View.VISIBLE
+    }
+
+    private fun hideLoadingOverlay() {
+        loadingOverlay.visibility = View.GONE
+    }
+
+    private fun showErrorOverlay(title: String, desc: String) {
+        hideLoadingOverlay()
+        errorTitle.text = title
+        errorDesc.text = desc
+        errorOverlay.visibility = View.VISIBLE
+        btnRetry.requestFocus()
+    }
+
+    private fun hideErrorOverlay() {
+        errorOverlay.visibility = View.GONE
+    }
+
+    companion object {
+        private const val TAG = "DouyinTvMain"
+        private const val PREFS_NAME = "douyin_tv_prefs"
+        private const val KEY_HW_ACCEL = "hw_accel_enabled"
+        private const val DOUYIN_HOME_URL = "https://www.douyin.com/?recommend=1"
+
+        private const val DESKTOP_CHROME_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+        private val BLOCKED_URL_KEYWORDS = listOf(
+            "mon.zijieapi.com",
+            "mcs.snssdk.com",
+            "log.snssdk.com",
+            "webcast.amemv.com",
+            "live.douyin.com",
+            "download.douyin.com",
+            "/aweme/v1/web/im/",
+            "doubao.com",
+            "pangle-ads"
+        )
+    }
+}

@@ -1,0 +1,25 @@
+{
+  "manifest_version": 2,
+  "name": "DouyinTV Engine",
+  "version": "2.0.0",
+  "description": "Built-in DouyinTV remote control and UI customization engine",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "douyintv@tv.douyinlite"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons",
+    "*://*.douyin.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["*://*.douyin.com/*"],
+      "css": ["tv_inject.css"],
+      "js": ["tv_inject.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -4,5 +4,5 @@
     <string name="network_error_title">网络开小差或页面加载超时</string>
     <string name="network_error_desc">请检查电视网络连接后，按遥控器【确认】键重试</string>
     <string name="btn_retry">重新加载</string>
-    <string name="btn_toggle_hw">切换渲染模式</string>
+    <string name="btn_clear_cache">清缓存重连</string>
 </resources>

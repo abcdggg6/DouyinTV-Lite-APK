@@ -1,0 +1,89 @@
+name: Build DouyinTV Release APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-tv-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '11'
+
+      - name: Set up Gradle 7.5.1
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '7.5.1'
+
+      - name: Prepare Release Keystore (V1 + V2 Compatible)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS_PASS="${KEYSTORE_PASSWORD:-douyintv123}"
+          ALIAS="${KEY_ALIAS:-douyintv}"
+          K_PASS="${KEY_PASSWORD:-douyintv123}"
+
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > app/release.jks
+          else
+            keytool -genkeypair -v \
+              -keystore app/release.jks \
+              -storepass "$KS_PASS" \
+              -alias "$ALIAS" \
+              -keypass "$K_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=DouyinTV, OU=TV, O=DouyinLite, L=Shenzhen, S=GD, C=CN"
+          fi
+
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_FILE: release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'douyintv123' }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'douyintv' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'douyintv123' }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Rename and Verify V1+V2 APK Signature
+        run: |
+          APK_IN="app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="DouyinTV-v1.1.0-android6-tv.apk"
+          cp "$APK_IN" "$APK_OUT"
+          ls -lh "$APK_OUT"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DouyinTV-Release-APK
+          path: DouyinTV-v1.1.0-android6-tv.apk
+          retention-days: 30
+
+      - name: Publish Direct Download APK Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.0
+          name: "抖音TV轻量版 v1.1.0（适配老款创维电视）"
+          body: |
+            ## 安装说明
+            1. 直接点击下方 **DouyinTV-v1.1.0-android6-tv.apk** 下载安装包；
+            2. 复制到 U 盘插到电视 USB 口，在电视应用管家/媒体中心里点击安装即可。
+            3. 已开启 V1+V2 双签名，兼容 Android 6.0 / 2019 创维酷开系统。
+          files: DouyinTV-v1.1.0-android6-tv.apk

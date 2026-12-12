@@ -11,8 +11,11 @@ android {
         applicationId "com.tv.douyinlite"
         minSdk 23
         targetSdk 29
-        versionCode 200
-        versionName "2.0.0"
+        versionCode 201
+        versionName "2.0.1"
+
+        // 仅保留中文资源，剔除 50+ 无用多国语言包以减小 APK 体积
+        resourceConfigurations += ["zh", "zh-rCN"]
 
         ndk {
             abiFilters "armeabi-v7a"
@@ -26,6 +29,16 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+        }
+        resources {
+            excludes += [
+                'META-INF/*.kotlin_module',
+                'META-INF/LICENSE*',
+                'META-INF/NOTICE*',
+                'META-INF/AL2.0',
+                'META-INF/LGPL2.1',
+                'DebugProbesKt.bin'
+            ]
         }
     }
 

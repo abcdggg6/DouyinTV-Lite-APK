@@ -73,21 +73,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK_IN="app/build/outputs/apk/release/app-release.apk"
-          APK_OUT="DouyinTV-v2.0.0-Gecko120-TV.apk"
+          APK_OUT="DouyinTV-v2.0.1-Gecko120-TV.apk"
           cp "$APK_IN" "$APK_OUT"
           ls -lh "$APK_OUT"
-          if gh release view v2.0.0 >/dev/null 2>&1; then
-            gh release upload v2.0.0 "$APK_OUT" --clobber
+          if gh release view v2.0.1 >/dev/null 2>&1; then
+            gh release upload v2.0.1 "$APK_OUT" --clobber
           else
-            gh release create v2.0.0 "$APK_OUT" \
-              --title "抖音TV轻量版 v2.0.0（内置独立火狐120内核，根治老电视白屏）" \
-              --notes "直接点击下方 DouyinTV-v2.0.0-Gecko120-TV.apk 下载，拷入 U 盘插到电视安装即可。已内置 Firefox 120 独立内核，彻底摆脱创维电视旧版 developer build WebView 白屏问题，支持 Android 6.0+。"
+            gh release create v2.0.1 "$APK_OUT" \
+              --title "抖音TV轻量版 v2.0.1（内置火狐120内核精简版 · 支持国内高速加速下载）" \
+              --notes "请使用工具页内的【国内高速加速线路】秒下，或点击下方 DouyinTV-v2.0.1-Gecko120-TV.apk 下载并拷入 U 盘安装到电视。已彻底解决老电视 developer build 白屏问题，兼容 Android 6.0+。"
           fi
 
       - name: Upload APK Artifact Backup
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: DouyinTV-v2.0.0-Gecko120-APK
-          path: DouyinTV-v2.0.0-Gecko120-TV.apk
+          name: DouyinTV-v2.0.1-Gecko120-APK
+          path: DouyinTV-v2.0.1-Gecko120-TV.apk
           retention-days: 30

@@ -3,7 +3,6 @@ name: Build DouyinTV Release APK
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
@@ -68,26 +67,130 @@ jobs:
         run: |
           gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Publish Direct Download APK Release
+      - name: Split APK to Fast CDN Chunks & Upload Independent Cloud Mirrors
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK_IN="app/build/outputs/apk/release/app-release.apk"
-          APK_OUT="DouyinTV-v2.0.1-Gecko120-TV.apk"
+          APK_OUT="DouyinTV-v2.0.2-Gecko120-TV.apk"
           cp "$APK_IN" "$APK_OUT"
           ls -lh "$APK_OUT"
-          if gh release view v2.0.1 >/dev/null 2>&1; then
-            gh release upload v2.0.1 "$APK_OUT" --clobber
+
+          # 1. 自动转存至 3 个免登录独立高速云盘（完全绕开 GitHub 下载限速）
+          GOFILE_JSON=$(curl -sS --max-time 120 -X POST https://upload.gofile.io/uploadfile -F "file=@$APK_OUT" || true)
+          GOFILE_URL=$(echo "$GOFILE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('downloadPage',''))" 2>/dev/null || true)
+
+          LITTERBOX_URL=$(curl -sS --max-time 120 -X POST https://litterbox.catbox.moe/resources/internals/api.php \
+            -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$APK_OUT" || true)
+          case "$LITTERBOX_URL" in https://*) ;; *) LITTERBOX_URL="" ;; esac
+
+          TMPFILES_JSON=$(curl -sS --max-time 120 -X POST https://tmpfiles.org/api/v1/upload -F "file=@$APK_OUT" || true)
+          TMPFILES_URL=$(echo "$TMPFILES_JSON" | python3 -c "import sys,json; u=json.load(sys.stdin).get('data',{}).get('url',''); print(u.replace('tmpfiles.org/','tmpfiles.org/dl/').replace('http://','https://') if u else '')" 2>/dev/null || true)
+
+          echo "GoFile: $GOFILE_URL"
+          echo "Litterbox: $LITTERBOX_URL"
+          echo "TmpFiles: $TMPFILES_URL"
+
+          # 2. 将 APK 切分为 2MB 小分片并推送至独立轻量分支 (每分支 <= 24MB，适配 Fastly/Gcore/Cloudflare 全球 CDN)
+          export APK_OUT GOFILE_URL LITTERBOX_URL TMPFILES_URL
+          python3 - << 'PYEOF'
+          import hashlib, json, os, shutil, subprocess
+
+          apk_path = os.environ["APK_OUT"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          remote_url = f"https://x-access-token:{token}@github.com/{repo}.git"
+
+          chunk_size = 2 * 1024 * 1024
+          chunks_per_branch = 12
+
+          total_size = os.path.getsize(apk_path)
+          h = hashlib.sha256()
+          raw_chunks = []
+
+          with open(apk_path, "rb") as f:
+              idx = 0
+              while True:
+                  data = f.read(chunk_size)
+                  if not data:
+                      break
+                  h.update(data)
+                  raw_chunks.append((idx, f"p{idx:03d}.bin", data))
+                  idx += 1
+
+          manifest_chunks = []
+          stage_root = "/tmp/cdn_stage"
+          shutil.rmtree(stage_root, ignore_errors=True)
+          os.makedirs(stage_root, exist_ok=True)
+
+          for b_idx in range(0, len(raw_chunks), chunks_per_branch):
+              group = raw_chunks[b_idx : b_idx + chunks_per_branch]
+              branch_name = f"cdn-{(b_idx // chunks_per_branch) + 1}"
+              b_dir = os.path.join(stage_root, branch_name)
+              os.makedirs(b_dir, exist_ok=True)
+
+              for _, fname, data in group:
+                  with open(os.path.join(b_dir, fname), "wb") as cf:
+                      cf.write(data)
+
+              subprocess.run(["git", "init"], cwd=b_dir, check=True, stdout=subprocess.DEVNULL)
+              subprocess.run(["git", "config", "user.name", "github-actions[bot]"], cwd=b_dir, check=True)
+              subprocess.run(["git", "config", "user.email", "github-actions[bot]@users.noreply.github.com"], cwd=b_dir, check=True)
+              subprocess.run(["git", "add", "."], cwd=b_dir, check=True)
+              subprocess.run(["git", "commit", "-m", f"apk chunks {branch_name}"], cwd=b_dir, check=True, stdout=subprocess.DEVNULL)
+              sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=b_dir).decode().strip()
+              subprocess.run(["git", "push", "--force", remote_url, f"HEAD:refs/heads/{branch_name}"], cwd=b_dir, check=True)
+
+              for c_idx, fname, data in group:
+                  manifest_chunks.append({
+                      "index": c_idx,
+                      "branch": branch_name,
+                      "sha": sha,
+                      "file": fname,
+                      "size": len(data)
+                  })
+
+          manifest = {
+              "version": "2.0.2",
+              "filename": apk_path,
+              "size": total_size,
+              "sha256": h.hexdigest(),
+              "cloud_links": {
+                  "gofile": os.environ.get("GOFILE_URL", ""),
+                  "litterbox": os.environ.get("LITTERBOX_URL", ""),
+                  "tmpfiles": os.environ.get("TMPFILES_URL", "")
+              },
+              "chunks": manifest_chunks
+          }
+
+          manifest_str = json.dumps(manifest, separators=(",", ":"))
+          with open("download_manifest.json", "w", encoding="utf-8") as mf:
+              mf.write(manifest_str)
+
+          notes = (
+              "抖音TV轻量版 v2.0.2（内置火狐120内核 · 已生成全球CDN分片与独立云盘直链）\n\n"
+              "请直接在一键工具页中使用【4线程多CDN分片下载】或【独立网盘直链】极速下载。\n\n"
+              "<!-- DOUYIN_MANIFEST_START -->\n"
+              + manifest_str
+              + "\n<!-- DOUYIN_MANIFEST_END -->"
+          )
+          with open("release_notes.md", "w", encoding="utf-8") as nf:
+              nf.write(notes)
+          PYEOF
+
+          if gh release view v2.0.2 >/dev/null 2>&1; then
+            gh release edit v2.0.2 --notes-file release_notes.md
+            gh release upload v2.0.2 "$APK_OUT" download_manifest.json --clobber
           else
-            gh release create v2.0.1 "$APK_OUT" \
-              --title "抖音TV轻量版 v2.0.1（内置火狐120内核精简版 · 支持国内高速加速下载）" \
-              --notes "请使用工具页内的【国内高速加速线路】秒下，或点击下方 DouyinTV-v2.0.1-Gecko120-TV.apk 下载并拷入 U 盘安装到电视。已彻底解决老电视 developer build 白屏问题，兼容 Android 6.0+。"
+            gh release create v2.0.2 "$APK_OUT" download_manifest.json \
+              --title "抖音TV轻量版 v2.0.2（内置火狐120内核 · 极速分片+独立网盘版）" \
+              --notes-file release_notes.md
           fi
 
       - name: Upload APK Artifact Backup
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: DouyinTV-v2.0.1-Gecko120-APK
-          path: DouyinTV-v2.0.1-Gecko120-TV.apk
+          name: DouyinTV-v2.0.2-Gecko120-APK
+          path: DouyinTV-v2.0.2-Gecko120-TV.apk
           retention-days: 30

@@ -28,7 +28,7 @@ jobs:
           unzip -q /tmp/gradle.zip -d /tmp
           echo "/tmp/gradle-8.10.2/bin" >> "$GITHUB_PATH"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
+          if [ ! -d "$ANDROID_HOME/platforms/android-35" ] || [ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           fi
 
@@ -65,7 +65,22 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'douyintv' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'douyintv123' }}
         run: |
-          gradle assembleRelease --no-daemon --stacktrace
+          set -o pipefail
+          BUILD_OK=0
+          for attempt in 1 2 3; do
+            echo "=== Gradle 编译尝试第 ${attempt} 次 ==="
+            if gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log; then
+              BUILD_OK=1
+              break
+            fi
+            echo "第 ${attempt} 次编译未通过，8 秒后自动重试（防止 Mozilla 依赖仓库偶发断连）..."
+            sleep 8
+          done
+          if [ "$BUILD_OK" -ne 1 ]; then
+            ERR_MSG=$(grep -E "(FAILURE:|What went wrong:|> |e: file:|Execution failed|Could not resolve|Exception:)" /tmp/gradle.log | tail -n 12 | tr '\n' ' ' | cut -c1-800)
+            echo "::error title=GradleBuildError::${ERR_MSG}"
+            exit 1
+          fi
 
       - name: Split APK to Fast CDN Chunks & Upload Independent Cloud Mirrors
         env:
@@ -77,14 +92,14 @@ jobs:
           ls -lh "$APK_OUT"
 
           # 1. 自动转存至 3 个免登录独立高速云盘（完全绕开 GitHub 下载限速）
-          GOFILE_JSON=$(curl -sS --max-time 120 -X POST https://upload.gofile.io/uploadfile -F "file=@$APK_OUT" || true)
+          GOFILE_JSON=$(curl -sSL --retry 2 --max-time 120 -X POST https://upload.gofile.io/uploadfile -F "file=@$APK_OUT" || true)
           GOFILE_URL=$(echo "$GOFILE_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('downloadPage',''))" 2>/dev/null || true)
 
-          LITTERBOX_URL=$(curl -sS --max-time 120 -X POST https://litterbox.catbox.moe/resources/internals/api.php \
+          LITTERBOX_URL=$(curl -sSL --retry 2 --max-time 120 -X POST https://litterbox.catbox.moe/resources/internals/api.php \
             -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@$APK_OUT" || true)
           case "$LITTERBOX_URL" in https://*) ;; *) LITTERBOX_URL="" ;; esac
 
-          TMPFILES_JSON=$(curl -sS --max-time 120 -X POST https://tmpfiles.org/api/v1/upload -F "file=@$APK_OUT" || true)
+          TMPFILES_JSON=$(curl -sSL --retry 2 --max-time 120 -X POST https://tmpfiles.org/api/v1/upload -F "file=@$APK_OUT" || true)
           TMPFILES_URL=$(echo "$TMPFILES_JSON" | python3 -c "import sys,json; u=json.load(sys.stdin).get('data',{}).get('url',''); print(u.replace('tmpfiles.org/','tmpfiles.org/dl/').replace('http://','https://') if u else '')" 2>/dev/null || true)
 
           echo "GoFile: $GOFILE_URL"
@@ -142,10 +157,12 @@ jobs:
               subprocess.run(["git", "push", "--force", remote_url, f"HEAD:refs/heads/{branch_name}"], cwd=b_dir, check=True)
 
               for c_idx, fname, data in group:
+                  blob_sha = subprocess.check_output(["git", "rev-parse", f"HEAD:{fname}"], cwd=b_dir).decode().strip()
                   manifest_chunks.append({
                       "index": c_idx,
                       "branch": branch_name,
                       "sha": sha,
+                      "blob_sha": blob_sha,
                       "file": fname,
                       "size": len(data)
                   })

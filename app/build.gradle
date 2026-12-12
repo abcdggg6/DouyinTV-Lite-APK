@@ -14,9 +14,6 @@ android {
         versionCode 202
         versionName "2.0.2"
 
-        // 仅保留中文资源，剔除 50+ 无用多国语言包以减小 APK 体积
-        resourceConfigurations += ["zh", "zh-rCN"]
-
         ndk {
             abiFilters "armeabi-v7a"
         }
@@ -31,14 +28,14 @@ android {
             useLegacyPackaging = true
         }
         resources {
-            excludes += [
+            excludes.addAll([
                 'META-INF/*.kotlin_module',
                 'META-INF/LICENSE*',
                 'META-INF/NOTICE*',
                 'META-INF/AL2.0',
                 'META-INF/LGPL2.1',
                 'DebugProbesKt.bin'
-            ]
+            ])
         }
     }
 
